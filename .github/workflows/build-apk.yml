@@ -6,6 +6,7 @@ on:
   push:
     branches:
       - master
+      - main
 
 permissions:
   contents: read
@@ -15,45 +16,47 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      # 下载源码及子模块
       - name: Checkout source
         uses: actions/checkout@v4
         with:
           submodules: recursive
 
-      # 安装 Java 17
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      # 配置 Android SDK
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      # 安装项目指定的 NDK
-      - name: Install Android NDK
         run: |
-          sdkmanager "ndk;27.0.12077973"
-          sdkmanager "platforms;android-34"
-          sdkmanager "build-tools;34.0.0"
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME"
+          yes | sdkmanager --licenses
 
-      # Gradle 缓存
+          sdkmanager \
+            "platform-tools" \
+            "platforms;android-34" \
+            "build-tools;34.0.0" \
+            "ndk;27.0.12077973"
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      # 编译非 Root Release APK
       - name: Build APK
         run: |
           chmod +x gradlew
-          ./gradlew assembleNonRootRelease --stacktrace
+          ./gradlew :app:assembleNonRootRelease \
+            --no-daemon \
+            --stacktrace
 
-      # 上传 APK
+      - name: Find APK
+        run: |
+          find app/build/outputs/apk -type f -name "*.apk"
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Moonlight-Android-APK
-          path: app/build/outputs/apk/nonRoot/release/*.apk
+          path: app/build/outputs/apk/**/*.apk
           if-no-files-found: error
           retention-days: 30
