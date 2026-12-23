@@ -1,4 +1,3 @@
-
 name: Build Moonlight APK
 
 on:
@@ -7,6 +6,8 @@ on:
     branches:
       - master
       - main
+    tags:
+      - 'v*'
 
 permissions:
   contents: read
@@ -14,26 +15,36 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # 仅在打 tag 自动发 Release 时需要写权限；不需要发 Release 可改回 read
+    permissions:
+      contents: write
 
     steps:
+      # 必须递归拉取子模块：native 层 moonlight-common-c 是编译必需的
       - name: Checkout source
         uses: actions/checkout@v4
         with:
           submodules: recursive
 
+      # AGP 8.5.1 需要 JDK 17
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Android SDK
+      # ubuntu-latest 已预装 Android SDK 与 cmdline-tools，直接用其中的 sdkmanager。
+      # 不要用 android-actions/setup-android@v3：它会尝试安装已下线的旧 tools 包而报错。
+      # 版本要与 app/build.gradle 中的 ndkVersion / compileSdk 一致。
+      - name: Install Android SDK components
         run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          echo "ANDROID_SDK_ROOT=$ANDROID_HOME"
-          yes | sdkmanager --licenses
-
-          sdkmanager \
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          SDKMANAGER=$(find "$SDK_ROOT/cmdline-tools" -path '*/bin/sdkmanager' -type f | sort -V | tail -n 1)
+          echo "Using sdkmanager: $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          "$SDKMANAGER" \
             "platform-tools" \
             "platforms;android-34" \
             "build-tools;34.0.0" \
@@ -42,21 +53,69 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build APK
+      - name: Build nonRoot release APK
         run: |
           chmod +x gradlew
           ./gradlew :app:assembleNonRootRelease \
             --no-daemon \
             --stacktrace
 
-      - name: Find APK
+      # AGP 在未配置 signingConfigs 时产出 unsigned.apk，无法直接安装，
+      # 这里用 apksigner 签名：配置了 Secrets 用正式签名，否则生成临时签名供 CI 测试
+      - name: Sign APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          find app/build/outputs/apk -type f -name "*.apk"
+          APKSIGNER="$ANDROID_HOME/build-tools/34.0.0/apksigner"
+          UNSIGNED=$(find app/build/outputs/apk/nonRoot/release -maxdepth 1 -name '*.apk' | head -n 1)
+          echo "Unsigned APK: $UNSIGNED"
+
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > /tmp/moonlight.jks
+            KS_PASS="$KEYSTORE_PASSWORD"
+            KEY_PASS="${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
+          else
+            echo "No signing secrets found; generating a temporary keystore for this build."
+            keytool -genkeypair -v -keystore /tmp/moonlight.jks \
+              -alias moonlight -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass moonlight -keypass moonlight \
+              -dname "CN=Moonlight CI, OU=CI, O=Moonlight, L=NA, ST=NA, C=US" > /dev/null 2>&1
+            KS_PASS="moonlight"
+            KEY_PASS="moonlight"
+            KEY_ALIAS="moonlight"
+          fi
+
+          "$APKSIGNER" sign \
+            --ks /tmp/moonlight.jks \
+            --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass "pass:$KS_PASS" \
+            --key-pass "pass:$KEY_PASS" \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --out app/build/outputs/apk/Moonlight-nonRoot-release.apk \
+            "$UNSIGNED"
+
+          "$APKSIGNER" verify --verbose app/build/outputs/apk/Moonlight-nonRoot-release.apk
+          rm -f /tmp/moonlight.jks
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Moonlight-Android-APK
-          path: app/build/outputs/apk/**/*.apk
+          path: app/build/outputs/apk/Moonlight-nonRoot-release.apk
           if-no-files-found: error
           retention-days: 30
+
+      # 推送 v* 标签时，顺便把 APK 发到 GitHub Releases
+      - name: Create GitHub Release on tag
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            app/build/outputs/apk/Moonlight-nonRoot-release.apk \
+            --title "${GITHUB_REF_NAME}" \
+            --generate-notes
