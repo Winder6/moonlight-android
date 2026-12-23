@@ -99,6 +99,7 @@ public class GlesPassthroughBridge implements SurfaceTexture.OnFrameAvailableLis
     private int post_sTextureHandle;
     private int post_uTexelSizeHandle;
     private int post_uSharpenStrengthHandle;
+    private int post_uSharpenRadiusHandle;
     private int post_uSharpenModeHandle;
 
     // Full-screen quad vertices (Position X, Y, Texture X, Y)
@@ -120,6 +121,7 @@ public class GlesPassthroughBridge implements SurfaceTexture.OnFrameAvailableLis
 
     // Effective sharpening parameters resolved from user settings
     private float sharpenStrength;
+    private float sharpenRadius;
     private int sharpenMode;
 
     public GlesPassthroughBridge(Context context) {
@@ -180,16 +182,19 @@ public class GlesPassthroughBridge implements SurfaceTexture.OnFrameAvailableLis
         this.streamHeight = streamHeight;
 
         if (vrSharpening == 1) {
-            // Moonlight XR Normal: light 4-neighbor sharpening
-            this.sharpenStrength = 0.5f;
+            // Moonlight XR Normal: 4-neighbor sharpening with a wider sampling radius
+            this.sharpenStrength = 2.0f;
+            this.sharpenRadius = 1.5f;
             this.sharpenMode = 0;
         } else if (vrSharpening == 2) {
             // Moonlight XR Quality: stronger 8-neighbor sharpening
-            this.sharpenStrength = 1.0f;
+            this.sharpenStrength = 3.5f;
+            this.sharpenRadius = 2.0f;
             this.sharpenMode = 1;
         } else {
             // Custom multiplier: 1.0x = off, 4.0x = strongest
-            this.sharpenStrength = (sharpenMultiplier - 1.0f) * 0.5f;
+            this.sharpenStrength = (sharpenMultiplier - 1.0f) * 2.0f;
+            this.sharpenRadius = 1.5f;
             this.sharpenMode = 0;
         }
 
@@ -293,7 +298,8 @@ public class GlesPassthroughBridge implements SurfaceTexture.OnFrameAvailableLis
 
         LimeLog.info(TAG + ": GLES 3.1 2-Pass Bridge initialized: Stream=" + streamWidth + "x" + streamHeight +
                 " Display=" + displayWidth + "x" + displayHeight +
-                " SharpenMode=" + sharpenMode + " Strength=" + sharpenStrength);
+                " SharpenMode=" + sharpenMode + " Strength=" + sharpenStrength +
+                " Radius=" + sharpenRadius);
     }
 
     private void setupPostProgram() {
@@ -327,6 +333,7 @@ public class GlesPassthroughBridge implements SurfaceTexture.OnFrameAvailableLis
         post_sTextureHandle = GLES31.glGetUniformLocation(postProgram, "sTexture");
         post_uTexelSizeHandle = GLES31.glGetUniformLocation(postProgram, "uTexelSize");
         post_uSharpenStrengthHandle = GLES31.glGetUniformLocation(postProgram, "uSharpenStrength");
+        post_uSharpenRadiusHandle = GLES31.glGetUniformLocation(postProgram, "uSharpenRadius");
         post_uSharpenModeHandle = GLES31.glGetUniformLocation(postProgram, "uSharpenMode");
     }
 
@@ -420,6 +427,9 @@ public class GlesPassthroughBridge implements SurfaceTexture.OnFrameAvailableLis
         }
         if (post_uSharpenStrengthHandle >= 0) {
             GLES31.glUniform1f(post_uSharpenStrengthHandle, sharpenStrength);
+        }
+        if (post_uSharpenRadiusHandle >= 0) {
+            GLES31.glUniform1f(post_uSharpenRadiusHandle, sharpenRadius);
         }
         if (post_uSharpenModeHandle >= 0) {
             GLES31.glUniform1i(post_uSharpenModeHandle, sharpenMode);
