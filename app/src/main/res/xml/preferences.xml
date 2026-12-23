@@ -36,13 +36,25 @@
             android:entryValues="@array/video_frame_pacing_values"
             android:summary="@string/summary_frame_pacing"
             android:defaultValue="latency" />
-        <ListPreference
-            android:key="list_video_sharpen"
+        <com.limelight.preferences.SeekBarPreference
+            android:key="seekbar_video_sharpen"
             android:title="@string/title_video_sharpen"
             android:summary="@string/summary_video_sharpen"
-            android:entries="@array/video_sharpen_names"
-            android:entryValues="@array/video_sharpen_values"
-            android:defaultValue="0" />
+            android:dialogMessage="@string/summary_video_sharpen"
+            android:defaultValue="10"
+            seekbar:min="10"
+            android:max="40"
+            seekbar:step="1"
+            seekbar:keyStep="1"
+            seekbar:divisor="10"
+            android:text="@string/suffix_seekbar_sharpen" />
+        <ListPreference
+            android:key="list_vr_sharpening"
+            android:title="@string/title_vr_sharpening"
+            android:summary="@string/summary_vr_sharpening"
+            android:entries="@array/vr_sharpening_names"
+            android:entryValues="@array/vr_sharpening_values"
+            android:defaultValue="off" />
         <CheckBoxPreference
             android:key="checkbox_stretch_video"
             android:title="@string/title_checkbox_stretch_video"

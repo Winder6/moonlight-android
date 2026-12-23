@@ -540,11 +540,11 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
         LimeLog.info("Configuring with format: "+format);
 
-        if (prefs.videoSharpenMultiplier > 0) {
+        if ((prefs.videoSharpenMultiplier > 1.0f || prefs.vrSharpening > 0)) {
             // Fixed-strength sharpening with user-selected multiplier
             glesBridge = new GlesPassthroughBridge(this.context);
             glesBridge.initialize(renderTarget.getSurface(), initialWidth, initialHeight,
-                    prefs.videoSharpenMultiplier);
+                    prefs.videoSharpenMultiplier, prefs.vrSharpening);
             Surface decoderSurface = glesBridge.getDecoderSurface();
 
             videoDecoder.configure(format, decoderSurface, null, 0);
@@ -1030,7 +1030,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                         videoDecoder.releaseOutputBuffer(nextOutputBuffer, true);
                     }
 
-                    if (prefs.videoSharpenMultiplier > 0 && glesBridge != null) {
+                    if ((prefs.videoSharpenMultiplier > 1.0f || prefs.vrSharpening > 0) && glesBridge != null) {
                         glesBridge.renderFrame(frameTimeNanos);
                     }
 
@@ -1127,7 +1127,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                                     }
                                 }
 
-                                if (prefs.videoSharpenMultiplier > 0 && glesBridge != null) {
+                                if ((prefs.videoSharpenMultiplier > 1.0f || prefs.vrSharpening > 0) && glesBridge != null) {
                                     glesBridge.renderFrame(0);
                                 }
 
@@ -1487,9 +1487,15 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                 sb.append(context.getString(R.string.perf_overlay_streamdetails, initialWidth + "x" + initialHeight, fps.totalFps)).append('\n');
                 sb.append(context.getString(R.string.perf_overlay_decoder, decoder)).append('\n');
                 // Add the video sharpening line if enabled
-                if (prefs.videoSharpenMultiplier > 0) {
+                if (prefs.vrSharpening > 0) {
+                    String tier = prefs.vrSharpening == 1
+                            ? context.getString(R.string.vr_sharpening_normal)
+                            : context.getString(R.string.vr_sharpening_quality);
+                    sb.append(context.getString(R.string.perf_overlay_vr_sharpening, tier)).append('\n');
+                }
+                else if (prefs.videoSharpenMultiplier > 1.0f) {
                     sb.append(context.getString(R.string.perf_overlay_video_enhancement,
-                            (float)prefs.videoSharpenMultiplier)).append('\n');
+                            prefs.videoSharpenMultiplier)).append('\n');
                 }
                 sb.append(context.getString(R.string.perf_overlay_incomingfps, fps.receivedFps)).append('\n');
                 sb.append(context.getString(R.string.perf_overlay_renderingfps, fps.renderedFps)).append('\n');

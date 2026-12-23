@@ -99,6 +99,7 @@ public class GlesPassthroughBridge implements SurfaceTexture.OnFrameAvailableLis
     private int post_sTextureHandle;
     private int post_uTexelSizeHandle;
     private int post_uSharpenStrengthHandle;
+    private int post_uSharpenModeHandle;
 
     // Full-screen quad vertices (Position X, Y, Texture X, Y)
     private static final float[] VERTICES = {
@@ -117,8 +118,9 @@ public class GlesPassthroughBridge implements SurfaceTexture.OnFrameAvailableLis
     private int streamWidth, streamHeight;
     private int displayWidth, displayHeight;
 
-    // User-selected sharpening multiplier (0 = off, 1..4 = 1x..4x)
-    private int sharpenMultiplier;
+    // Effective sharpening parameters resolved from user settings
+    private float sharpenStrength;
+    private int sharpenMode;
 
     public GlesPassthroughBridge(Context context) {
         this.context = context;
@@ -168,12 +170,28 @@ public class GlesPassthroughBridge implements SurfaceTexture.OnFrameAvailableLis
      * @param targetSurface The final display surface (e.g., from a SurfaceView).
      * @param streamWidth The width of the incoming video stream.
      * @param streamHeight The height of the incoming video stream.
-     * @param sharpenMultiplier User-selected sharpening level (0 = off, 1..4 = 1x..4x).
+     * @param sharpenMultiplier User-selected sharpening multiplier (1.0x = off, up to 4.0x).
+     * @param vrSharpening Moonlight XR sharpening tier (0 = off, 1 = normal, 2 = quality).
+     *                     When non-zero, it overrides the multiplier.
      */
-    public void initialize(Surface targetSurface, int streamWidth, int streamHeight, int sharpenMultiplier) {
+    public void initialize(Surface targetSurface, int streamWidth, int streamHeight,
+                           float sharpenMultiplier, int vrSharpening) {
         this.streamWidth = streamWidth;
         this.streamHeight = streamHeight;
-        this.sharpenMultiplier = sharpenMultiplier;
+
+        if (vrSharpening == 1) {
+            // Moonlight XR Normal: light 4-neighbor sharpening
+            this.sharpenStrength = 0.5f;
+            this.sharpenMode = 0;
+        } else if (vrSharpening == 2) {
+            // Moonlight XR Quality: stronger 8-neighbor sharpening
+            this.sharpenStrength = 1.0f;
+            this.sharpenMode = 1;
+        } else {
+            // Custom multiplier: 1.0x = off, 4.0x = strongest
+            this.sharpenStrength = (sharpenMultiplier - 1.0f) * 0.5f;
+            this.sharpenMode = 0;
+        }
 
         // Initialize EGL Display
         eglDisplay = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY);
@@ -274,7 +292,8 @@ public class GlesPassthroughBridge implements SurfaceTexture.OnFrameAvailableLis
         EGL14.eglMakeCurrent(eglDisplay, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT);
 
         LimeLog.info(TAG + ": GLES 3.1 2-Pass Bridge initialized: Stream=" + streamWidth + "x" + streamHeight +
-                " Display=" + displayWidth + "x" + displayHeight + " Sharpen=" + sharpenMultiplier + "x");
+                " Display=" + displayWidth + "x" + displayHeight +
+                " SharpenMode=" + sharpenMode + " Strength=" + sharpenStrength);
     }
 
     private void setupPostProgram() {
@@ -308,6 +327,7 @@ public class GlesPassthroughBridge implements SurfaceTexture.OnFrameAvailableLis
         post_sTextureHandle = GLES31.glGetUniformLocation(postProgram, "sTexture");
         post_uTexelSizeHandle = GLES31.glGetUniformLocation(postProgram, "uTexelSize");
         post_uSharpenStrengthHandle = GLES31.glGetUniformLocation(postProgram, "uSharpenStrength");
+        post_uSharpenModeHandle = GLES31.glGetUniformLocation(postProgram, "uSharpenMode");
     }
 
     /**
@@ -399,8 +419,10 @@ public class GlesPassthroughBridge implements SurfaceTexture.OnFrameAvailableLis
             GLES31.glUniform2f(post_uTexelSizeHandle, 1.0f / streamWidth, 1.0f / streamHeight);
         }
         if (post_uSharpenStrengthHandle >= 0) {
-            // Fixed multiplier chosen by the user, never auto-detected from edges
-            GLES31.glUniform1f(post_uSharpenStrengthHandle, sharpenMultiplier * 0.5f);
+            GLES31.glUniform1f(post_uSharpenStrengthHandle, sharpenStrength);
+        }
+        if (post_uSharpenModeHandle >= 0) {
+            GLES31.glUniform1i(post_uSharpenModeHandle, sharpenMode);
         }
 
         // Bind the 2D texture populated during Pass 1

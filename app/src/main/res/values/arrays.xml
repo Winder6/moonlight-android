@@ -121,19 +121,16 @@
         <item>smoothness</item>
     </string-array>
 
-    <string-array name="video_sharpen_names" translatable="false">
-        <item>@string/video_sharpen_off</item>
-        <item>1x</item>
-        <item>2x</item>
-        <item>3x</item>
-        <item>4x</item>
+    <!-- Matches Moonlight XR's vr_sharpening tiers: Off / Normal / Quality -->
+    <string-array name="vr_sharpening_names">
+        <item>@string/vr_sharpening_off</item>
+        <item>@string/vr_sharpening_normal</item>
+        <item>@string/vr_sharpening_quality</item>
     </string-array>
-    <string-array name="video_sharpen_values" translatable="false">
-        <item>0</item>
-        <item>1</item>
-        <item>2</item>
-        <item>3</item>
-        <item>4</item>
+    <string-array name="vr_sharpening_values" translatable="false">
+        <item>off</item>
+        <item>normal</item>
+        <item>quality</item>
     </string-array>
 
     <string-array name="analog_scrolling_names">

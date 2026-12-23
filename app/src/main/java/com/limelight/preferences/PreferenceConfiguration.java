@@ -68,8 +68,10 @@ public class PreferenceConfiguration {
     private static final String GAMEPAD_TOUCHPAD_AS_MOUSE_PREF_STRING = "checkbox_gamepad_touchpad_as_mouse";
     private static final String GAMEPAD_MOTION_SENSORS_PREF_STRING = "checkbox_gamepad_motion_sensors";
     private static final String GAMEPAD_MOTION_FALLBACK_PREF_STRING = "checkbox_gamepad_motion_fallback";
-    private static final String VIDEO_SHARPEN_PREF_STRING = "list_video_sharpen";
+    private static final String VIDEO_SHARPEN_PREF_STRING = "seekbar_video_sharpen";
+    private static final String LEGACY_VIDEO_SHARPEN_LIST_PREF_STRING = "list_video_sharpen";
     private static final String LEGACY_VIDEO_SR_PREF_STRING = "checkbox_video_sr";
+    private static final String VR_SHARPENING_PREF_STRING = "list_vr_sharpening";
 
     static final String DEFAULT_RESOLUTION = "1280x720";
     static final String DEFAULT_FPS = "60";
@@ -110,8 +112,9 @@ public class PreferenceConfiguration {
     private static final boolean DEFAULT_GAMEPAD_TOUCHPAD_AS_MOUSE = false;
     private static final boolean DEFAULT_GAMEPAD_MOTION_SENSORS = true;
     private static final boolean DEFAULT_GAMEPAD_MOTION_FALLBACK = false;
-    private static final int DEFAULT_VIDEO_SHARPEN = 0;
-    private static final int DEFAULT_VIDEO_SHARPEN_FOR_LEGACY_SR = 2;
+    private static final int DEFAULT_VIDEO_SHARPEN = 10; // 1.0x = disabled
+    private static final int DEFAULT_VIDEO_SHARPEN_FOR_LEGACY_SR = 20; // 2.0x
+    private static final String DEFAULT_VR_SHARPENING = "off";
 
     public static final int FRAME_PACING_MIN_LATENCY = 0;
     public static final int FRAME_PACING_BALANCED = 1;
@@ -159,7 +162,9 @@ public class PreferenceConfiguration {
     public boolean gamepadMotionSensors;
     public boolean gamepadTouchpadAsMouse;
     public boolean gamepadMotionSensorsFallbackToDevice;
-    public int videoSharpenMultiplier;
+    public float videoSharpenMultiplier;
+    // Moonlight XR sharpening tiers: 0 off, 1 normal, 2 quality
+    public int vrSharpening;
 
     public static boolean isNativeResolution(int width, int height) {
         // It's not a native resolution if it matches an existing resolution option
@@ -606,22 +611,40 @@ public class PreferenceConfiguration {
         config.gamepadTouchpadAsMouse = prefs.getBoolean(GAMEPAD_TOUCHPAD_AS_MOUSE_PREF_STRING, DEFAULT_GAMEPAD_TOUCHPAD_AS_MOUSE);
         config.gamepadMotionSensors = prefs.getBoolean(GAMEPAD_MOTION_SENSORS_PREF_STRING, DEFAULT_GAMEPAD_MOTION_SENSORS);
         config.gamepadMotionSensorsFallbackToDevice = prefs.getBoolean(GAMEPAD_MOTION_FALLBACK_PREF_STRING, DEFAULT_GAMEPAD_MOTION_FALLBACK);
-        // Migrate the old Video Super Resolution toggle to the sharpening multiplier setting
-        if (prefs.contains(LEGACY_VIDEO_SR_PREF_STRING) && !prefs.contains(VIDEO_SHARPEN_PREF_STRING)) {
-            boolean wasEnabled = prefs.getBoolean(LEGACY_VIDEO_SR_PREF_STRING, false);
-            prefs.edit()
-                    .remove(LEGACY_VIDEO_SR_PREF_STRING)
-                    .putString(VIDEO_SHARPEN_PREF_STRING,
-                            wasEnabled ? String.valueOf(DEFAULT_VIDEO_SHARPEN_FOR_LEGACY_SR)
-                                       : String.valueOf(DEFAULT_VIDEO_SHARPEN))
-                    .apply();
+        // Migrate legacy VSR toggle / sharpening list to the seekbar value (tenths of 1x)
+        if (!prefs.contains(VIDEO_SHARPEN_PREF_STRING)) {
+            int migrated = DEFAULT_VIDEO_SHARPEN;
+            if (prefs.contains(LEGACY_VIDEO_SHARPEN_LIST_PREF_STRING)) {
+                try {
+                    int oldLevel = Integer.parseInt(prefs.getString(LEGACY_VIDEO_SHARPEN_LIST_PREF_STRING, "0"));
+                    migrated = oldLevel <= 0 ? DEFAULT_VIDEO_SHARPEN : Math.min(40, 10 + oldLevel * 10);
+                } catch (NumberFormatException ignored) {
+                }
+                prefs.edit().remove(LEGACY_VIDEO_SHARPEN_LIST_PREF_STRING).apply();
+            } else if (prefs.contains(LEGACY_VIDEO_SR_PREF_STRING)) {
+                migrated = prefs.getBoolean(LEGACY_VIDEO_SR_PREF_STRING, false)
+                        ? DEFAULT_VIDEO_SHARPEN_FOR_LEGACY_SR : DEFAULT_VIDEO_SHARPEN;
+                prefs.edit().remove(LEGACY_VIDEO_SR_PREF_STRING).apply();
+            }
+            if (migrated != DEFAULT_VIDEO_SHARPEN) {
+                prefs.edit().putInt(VIDEO_SHARPEN_PREF_STRING, migrated).apply();
+            }
         }
 
-        try {
-            config.videoSharpenMultiplier = Integer.parseInt(
-                    prefs.getString(VIDEO_SHARPEN_PREF_STRING, String.valueOf(DEFAULT_VIDEO_SHARPEN)));
-        } catch (NumberFormatException e) {
-            config.videoSharpenMultiplier = DEFAULT_VIDEO_SHARPEN;
+        int sharpenValue = prefs.getInt(VIDEO_SHARPEN_PREF_STRING, DEFAULT_VIDEO_SHARPEN);
+        if (sharpenValue < 10) sharpenValue = 10;
+        if (sharpenValue > 40) sharpenValue = 40;
+        config.videoSharpenMultiplier = sharpenValue / 10.0f;
+
+        String vrSharpening = prefs.getString(VR_SHARPENING_PREF_STRING, DEFAULT_VR_SHARPENING);
+        if (vrSharpening.equals("normal")) {
+            config.vrSharpening = 1;
+        }
+        else if (vrSharpening.equals("quality")) {
+            config.vrSharpening = 2;
+        }
+        else {
+            config.vrSharpening = 0;
         }
 
         return config;

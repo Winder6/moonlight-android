@@ -284,11 +284,15 @@ public class StreamSettings extends Activity {
             ConfigurationInfo configurationInfo = activityManager.getDeviceConfigurationInfo();
             boolean supportsGles31 = configurationInfo.reqGlEsVersion >= 0x30001;
 
-            // Handle Video Sharpening multiplier preference
-            Preference videoSharpenPref = findPreference("list_video_sharpen");
-            if (videoSharpenPref != null && !supportsGles31) {
-                videoSharpenPref.setEnabled(false);
-                videoSharpenPref.setSummary(videoSharpenPref.getSummary() + " (Requires GLES 3.1)");
+            // Handle Video Sharpening preferences
+            if (!supportsGles31) {
+                for (String key : new String[]{"seekbar_video_sharpen", "list_vr_sharpening"}) {
+                    Preference sharpenPref = findPreference(key);
+                    if (sharpenPref != null) {
+                        sharpenPref.setEnabled(false);
+                        sharpenPref.setSummary(sharpenPref.getSummary() + " (Requires GLES 3.1)");
+                    }
+                }
             }
 
             // hide on-screen controls category on non touch screen devices
