@@ -33,14 +33,18 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      # 版本要与 app/build.gradle 中的 ndkVersion / compileSdk 一致
-      - name: Install NDK and SDK components
+      # ubuntu-latest 已预装 Android SDK 与 cmdline-tools，直接用其中的 sdkmanager。
+      # 不要用 android-actions/setup-android@v3：它会尝试安装已下线的旧 tools 包而报错。
+      # 版本要与 app/build.gradle 中的 ndkVersion / compileSdk 一致。
+      - name: Install Android SDK components
         run: |
-          yes | sdkmanager --licenses > /dev/null 2>&1
-          sdkmanager \
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          SDKMANAGER=$(find "$SDK_ROOT/cmdline-tools" -path '*/bin/sdkmanager' -type f | sort -V | tail -n 1)
+          echo "Using sdkmanager: $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          "$SDKMANAGER" \
             "platform-tools" \
             "platforms;android-34" \
             "build-tools;34.0.0" \
