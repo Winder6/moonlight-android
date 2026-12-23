@@ -300,7 +300,7 @@
     <string name="summary_video_sharpen">Sharpen the image by a fixed multiplier (1.0x disables sharpening)</string>
     <string name="suffix_seekbar_sharpen">x</string>
     <string name="title_vr_sharpening">Moonlight XR sharpening</string>
-    <string name="summary_vr_sharpening">Use Moonlight XR's sharpening tiers; overrides the multiplier above when enabled</string>
+    <string name="summary_vr_sharpening">Use Moonlight XR\'s sharpening tiers; overrides the multiplier above when enabled</string>
     <string name="vr_sharpening_off">Off</string>
     <string name="vr_sharpening_normal">Normal</string>
     <string name="vr_sharpening_quality">Quality</string>
