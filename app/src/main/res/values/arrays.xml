@@ -121,6 +121,21 @@
         <item>smoothness</item>
     </string-array>
 
+    <string-array name="video_sharpen_names" translatable="false">
+        <item>@string/video_sharpen_off</item>
+        <item>1x</item>
+        <item>2x</item>
+        <item>3x</item>
+        <item>4x</item>
+    </string-array>
+    <string-array name="video_sharpen_values" translatable="false">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+        <item>3</item>
+        <item>4</item>
+    </string-array>
+
     <string-array name="analog_scrolling_names">
         <item>@string/analogscroll_none</item>
         <item>@string/analogscroll_right</item>

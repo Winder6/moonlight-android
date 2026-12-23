@@ -279,19 +279,16 @@ public class StreamSettings extends Activity {
             addPreferencesFromResource(R.xml.preferences);
             PreferenceScreen screen = getPreferenceScreen();
 
-            // Check for GLES 3.1 support (Required for advanced upscaling features like textureGather)
+            // Check for GLES 3.1 support (required by the two-pass sharpening pipeline)
             ActivityManager activityManager = (ActivityManager) getActivity().getSystemService(Context.ACTIVITY_SERVICE);
             ConfigurationInfo configurationInfo = activityManager.getDeviceConfigurationInfo();
             boolean supportsGles31 = configurationInfo.reqGlEsVersion >= 0x30001;
 
-            // Handle Video Super Resolution checkbox
-            CheckBoxPreference videoSrPref = (CheckBoxPreference) findPreference("checkbox_video_sr");
-            if (videoSrPref != null) {
-                if (!supportsGles31) {
-                    // Disable and gray out if GLES 3.1 is not available
-                    videoSrPref.setEnabled(false);
-                    videoSrPref.setSummary(videoSrPref.getSummary() + " (Requires GLES 3.1)");
-                }
+            // Handle Video Sharpening multiplier preference
+            Preference videoSharpenPref = findPreference("list_video_sharpen");
+            if (videoSharpenPref != null && !supportsGles31) {
+                videoSharpenPref.setEnabled(false);
+                videoSharpenPref.setSummary(videoSharpenPref.getSummary() + " (Requires GLES 3.1)");
             }
 
             // hide on-screen controls category on non touch screen devices

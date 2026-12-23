@@ -36,11 +36,13 @@
             android:entryValues="@array/video_frame_pacing_values"
             android:summary="@string/summary_frame_pacing"
             android:defaultValue="latency" />
-        <CheckBoxPreference
-            android:key="checkbox_video_sr"
-            android:title="@string/title_video_sr"
-            android:summary="@string/summary_video_sr"
-            android:defaultValue="false" />
+        <ListPreference
+            android:key="list_video_sharpen"
+            android:title="@string/title_video_sharpen"
+            android:summary="@string/summary_video_sharpen"
+            android:entries="@array/video_sharpen_names"
+            android:entryValues="@array/video_sharpen_values"
+            android:defaultValue="0" />
         <CheckBoxPreference
             android:key="checkbox_stretch_video"
             android:title="@string/title_checkbox_stretch_video"

@@ -22,10 +22,10 @@ import java.io.InputStreamReader;
 
 /**
  * This class acts as a bridge between the MediaCodec decoder and the final display surface.
- * It implements a Two-Pass OpenGL ES 3.1 Pipeline to support standard sampler2D shaders (like SGSR1).
- * 
+ * It implements a Two-Pass OpenGL ES 3.1 Pipeline for user-controlled video sharpening.
+ *
  * Pass 1: Renders the hardware-decoded OES texture (samplerExternalOES) into a standard 2D texture via an FBO.
- * Pass 2: Applies the custom post-processing shader (e.g., SGSR1) on the 2D texture and renders it to the display.
+ * Pass 2: Applies a fixed-strength unsharp mask shader on the 2D texture and renders it to the display.
  */
 public class GlesPassthroughBridge implements SurfaceTexture.OnFrameAvailableListener {
     private static final String TAG = "GlesBridge";
@@ -55,12 +55,11 @@ public class GlesPassthroughBridge implements SurfaceTexture.OnFrameAvailableLis
             "  fragColor = texture(sTexture, vTexCoord);\n" +
             "}\n";
 
-    // Fallback shader used if the external custom shader (e.g., SGSR) fails to load
+    // Fallback shader used if the external sharpening shader fails to load
     private static final String FALLBACK_POST_FRAGMENT_SHADER =
             "#version 310 es\n" +
             "precision mediump float;\n" +
             "in vec2 v_texCoord;\n" +
-            "in vec2 v_imgCoord;\n" +
             "uniform sampler2D sTexture;\n" +
             "out vec4 fragColor;\n" +
             "void main() {\n" +
@@ -94,10 +93,12 @@ public class GlesPassthroughBridge implements SurfaceTexture.OnFrameAvailableLis
     private int blit_aTexCoordHandle;
     private int blit_sTextureHandle;
 
-    // Handles for Pass 2 (Custom Shader)
+    // Handles for Pass 2 (Sharpening Shader)
     private int post_aPositionHandle;
     private int post_aTexCoordHandle;
     private int post_sTextureHandle;
+    private int post_uTexelSizeHandle;
+    private int post_uSharpenStrengthHandle;
 
     // Full-screen quad vertices (Position X, Y, Texture X, Y)
     private static final float[] VERTICES = {
@@ -115,6 +116,9 @@ public class GlesPassthroughBridge implements SurfaceTexture.OnFrameAvailableLis
     // Resolution information
     private int streamWidth, streamHeight;
     private int displayWidth, displayHeight;
+
+    // User-selected sharpening multiplier (0 = off, 1..4 = 1x..4x)
+    private int sharpenMultiplier;
 
     public GlesPassthroughBridge(Context context) {
         this.context = context;
@@ -164,10 +168,12 @@ public class GlesPassthroughBridge implements SurfaceTexture.OnFrameAvailableLis
      * @param targetSurface The final display surface (e.g., from a SurfaceView).
      * @param streamWidth The width of the incoming video stream.
      * @param streamHeight The height of the incoming video stream.
+     * @param sharpenMultiplier User-selected sharpening level (0 = off, 1..4 = 1x..4x).
      */
-    public void initialize(Surface targetSurface, int streamWidth, int streamHeight) {
+    public void initialize(Surface targetSurface, int streamWidth, int streamHeight, int sharpenMultiplier) {
         this.streamWidth = streamWidth;
         this.streamHeight = streamHeight;
+        this.sharpenMultiplier = sharpenMultiplier;
 
         // Initialize EGL Display
         eglDisplay = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY);
@@ -267,7 +273,8 @@ public class GlesPassthroughBridge implements SurfaceTexture.OnFrameAvailableLis
         // IMPORTANT: Unbind context so it can be picked up by the rendering thread!
         EGL14.eglMakeCurrent(eglDisplay, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT);
 
-        LimeLog.info(TAG + ": GLES 3.1 2-Pass Bridge initialized: Stream=" + streamWidth + "x" + streamHeight + " Display=" + displayWidth + "x" + displayHeight);
+        LimeLog.info(TAG + ": GLES 3.1 2-Pass Bridge initialized: Stream=" + streamWidth + "x" + streamHeight +
+                " Display=" + displayWidth + "x" + displayHeight + " Sharpen=" + sharpenMultiplier + "x");
     }
 
     private void setupPostProgram() {
@@ -276,50 +283,31 @@ public class GlesPassthroughBridge implements SurfaceTexture.OnFrameAvailableLis
             postProgram = 0;
         }
 
-        String postSource = loadAsset("sgsr1_shader_mobile_edge_direction.frag");
-
-        // Define stream size resolutions constants directly into the GLSL Code at compile time
-        // This leverages "Constant Folding", an optimization where the GPU calculates all
-        // resolutions and math functions explicitly at compile time instead of per-frame.
-        String compileTimeDefines = "\n#define SRC_W " + streamWidth + ".0\n" +
-                                    "#define SRC_H " + streamHeight + ".0\n" +
-                                    "#define INV_SRC_W " + (1.0f / streamWidth) + "\n" +
-                                    "#define INV_SRC_H " + (1.0f / streamHeight) + "\n";
+        String postSource = loadAsset("video_sharpen.frag");
 
         if (postSource == null || postSource.trim().isEmpty()) {
-            LimeLog.warning(TAG + ": sgsr1_shader_mobile_edge_direction.frag is missing or empty. Using fallback shader.");
+            LimeLog.warning(TAG + ": video_sharpen.frag is missing or empty. Using fallback shader.");
             postSource = FALLBACK_POST_FRAGMENT_SHADER;
-        } else {
-            // Inject the dynamic resolutions into the source code of the Fragment Shader.
-            postSource = postSource.replaceFirst("(#version 310 es)", "$1" + compileTimeDefines);
         }
 
         // Vertex shader for the final post-processing pass
-        // It has been highly optimized to pre-calculate image coordinates across the 4 corners
-        // of the vertex, allowing the hardware interpolator to naturally pass the coordinate
-        // per-fragment down into the pipeline for completely free calculations.
         String postVertexShader =
                 "#version 310 es\n" +
-                compileTimeDefines +
                 "in vec4 aPosition;\n" +
                 "in vec4 aTexCoord;\n" +
                 "out vec2 v_texCoord;\n" +
-                "out vec2 v_imgCoord;\n" +
                 "void main() {\n" +
                 "  gl_Position = aPosition;\n" +
                 "  v_texCoord = aTexCoord.xy;\n" +
-                "  v_imgCoord = (aTexCoord.xy * vec2(SRC_W, SRC_H)) + vec2(-0.5, 0.5);\n" +
                 "}\n";
 
         postProgram = createProgram(postVertexShader, postSource);
         post_aPositionHandle = GLES31.glGetAttribLocation(postProgram, "aPosition");
         post_aTexCoordHandle = GLES31.glGetAttribLocation(postProgram, "aTexCoord");
-        
-        // Find sampler uniform (supports different naming conventions for flexibility)
+
         post_sTextureHandle = GLES31.glGetUniformLocation(postProgram, "sTexture");
-        if (post_sTextureHandle == -1) post_sTextureHandle = GLES31.glGetUniformLocation(postProgram, "uTexture");
-        if (post_sTextureHandle == -1) post_sTextureHandle = GLES31.glGetUniformLocation(postProgram, "Source");
-        if (post_sTextureHandle == -1) post_sTextureHandle = GLES31.glGetUniformLocation(postProgram, "ps0"); // Used by SGSR1
+        post_uTexelSizeHandle = GLES31.glGetUniformLocation(postProgram, "uTexelSize");
+        post_uSharpenStrengthHandle = GLES31.glGetUniformLocation(postProgram, "uSharpenStrength");
     }
 
     /**
@@ -407,6 +395,13 @@ public class GlesPassthroughBridge implements SurfaceTexture.OnFrameAvailableLis
         GLES31.glUseProgram(postProgram);
 
         if (post_sTextureHandle >= 0) GLES31.glUniform1i(post_sTextureHandle, 0);
+        if (post_uTexelSizeHandle >= 0) {
+            GLES31.glUniform2f(post_uTexelSizeHandle, 1.0f / streamWidth, 1.0f / streamHeight);
+        }
+        if (post_uSharpenStrengthHandle >= 0) {
+            // Fixed multiplier chosen by the user, never auto-detected from edges
+            GLES31.glUniform1f(post_uSharpenStrengthHandle, sharpenMultiplier * 0.5f);
+        }
 
         // Bind the 2D texture populated during Pass 1
         GLES31.glActiveTexture(GLES31.GL_TEXTURE0);

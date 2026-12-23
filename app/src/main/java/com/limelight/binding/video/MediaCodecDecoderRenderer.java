@@ -81,7 +81,6 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     private PerfOverlayListener perfListener;
 
     private GlesPassthroughBridge glesBridge;
-    private float videoSrUpscaleRatio;
 
     private static final int CR_MAX_TRIES = 10;
     private static final int CR_RECOVERY_TYPE_NONE = 0;
@@ -541,19 +540,16 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
         LimeLog.info("Configuring with format: "+format);
 
-        if (prefs.videoSr) {
-            // SGSR1 Upscaling
+        if (prefs.videoSharpenMultiplier > 0) {
+            // Fixed-strength sharpening with user-selected multiplier
             glesBridge = new GlesPassthroughBridge(this.context);
-            glesBridge.initialize(renderTarget.getSurface(), initialWidth, initialHeight);
+            glesBridge.initialize(renderTarget.getSurface(), initialWidth, initialHeight,
+                    prefs.videoSharpenMultiplier);
             Surface decoderSurface = glesBridge.getDecoderSurface();
 
             videoDecoder.configure(format, decoderSurface, null, 0);
-
-            this.videoSrUpscaleRatio = renderTarget.getSurfaceFrame().width() / (float)initialWidth;
         } else {
             videoDecoder.configure(format, renderTarget.getSurface(), null, 0);
-
-            this.videoSrUpscaleRatio = 1.0f;
         }
 
         configuredFormat = format;
@@ -1034,7 +1030,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                         videoDecoder.releaseOutputBuffer(nextOutputBuffer, true);
                     }
 
-                    if (prefs.videoSr && glesBridge != null) {
+                    if (prefs.videoSharpenMultiplier > 0 && glesBridge != null) {
                         glesBridge.renderFrame(frameTimeNanos);
                     }
 
@@ -1131,7 +1127,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                                     }
                                 }
 
-                                if (prefs.videoSr && glesBridge != null) {
+                                if (prefs.videoSharpenMultiplier > 0 && glesBridge != null) {
                                     glesBridge.renderFrame(0);
                                 }
 
@@ -1490,10 +1486,10 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                 StringBuilder sb = new StringBuilder();
                 sb.append(context.getString(R.string.perf_overlay_streamdetails, initialWidth + "x" + initialHeight, fps.totalFps)).append('\n');
                 sb.append(context.getString(R.string.perf_overlay_decoder, decoder)).append('\n');
-                // Add the video enhancement line if SR is enabled
-                if (prefs.videoSr) {
-                    // Pre-calculated ratio during decoder configuration
-                    sb.append(context.getString(R.string.perf_overlay_video_enhancement, videoSrUpscaleRatio)).append('\n');
+                // Add the video sharpening line if enabled
+                if (prefs.videoSharpenMultiplier > 0) {
+                    sb.append(context.getString(R.string.perf_overlay_video_enhancement,
+                            (float)prefs.videoSharpenMultiplier)).append('\n');
                 }
                 sb.append(context.getString(R.string.perf_overlay_incomingfps, fps.receivedFps)).append('\n');
                 sb.append(context.getString(R.string.perf_overlay_renderingfps, fps.renderedFps)).append('\n');
